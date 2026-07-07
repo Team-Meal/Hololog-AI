@@ -50,11 +50,9 @@ def build_graph() -> StateGraph:
     g.add_node("compute_metrics", compute_metrics)
     g.add_node("save_plan", save_plan)
 
-    # fetch_ingredients → score_ingredients → generate_plan (병렬: retrieve_context → generate_plan)
     g.add_edge(START, "fetch_ingredients")
-    g.add_edge(START, "retrieve_context")
     g.add_edge("fetch_ingredients", "score_ingredients")
-    g.add_edge("score_ingredients", "generate_plan")
+    g.add_edge("score_ingredients", "retrieve_context")
     g.add_edge("retrieve_context", "generate_plan")
     g.add_conditional_edges(
         "generate_plan",
@@ -103,10 +101,8 @@ def build_single_meal_graph() -> StateGraph:
     g.add_node("check_single_budget", check_single_budget)
     g.add_node("save_single_plan", save_single_plan)
 
-    # resolve_excluded와 retrieve_context 병렬 후 score_ingredients_single에서 합류
     g.add_edge(START, "resolve_excluded")
-    g.add_edge(START, "retrieve_context")
-    g.add_edge("resolve_excluded", "score_ingredients_single")
+    g.add_edge("resolve_excluded", "retrieve_context")
     g.add_edge("retrieve_context", "score_ingredients_single")
     g.add_edge("score_ingredients_single", "generate_single_meal")
     g.add_conditional_edges(
