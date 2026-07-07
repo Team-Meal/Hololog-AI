@@ -312,18 +312,25 @@ async def check_budget(state: AgentState) -> dict:
         return {"budget_info": {"warning": f"예산 조회 실패: {e}"}}
 
 
-async def _save_meal(client, meal: dict, school_id: int) -> str:
-    diet_resp = await client.post("/diets", json={
-        "date": meal["date"],
-        "meal_type": meal["meal_type"],
+async def _create_ai_meal_slot(client, date: str, meal_type: str, school_id: int) -> str:
+    resp = await client.post("/diets/ai-callback", json={
+        "date": date,
+        "meal_type": meal_type,
         "school_id": school_id,
+    }, headers={
+        "X-Internal-Token": settings.internal_api_key,
     })
-    diet_resp.raise_for_status()
-    diet_id = diet_resp.json().get("id")
-    if diet_id is None:
-        raise ValueError("backend /diets response missing 'id' field")
+    resp.raise_for_status()
+    slot_id = resp.json().get("id")
+    if slot_id is None:
+        raise ValueError("backend /diets/ai-callback response missing 'id' field")
+    return str(slot_id)
+
+
+async def _save_meal(client, meal: dict, school_id: int) -> str:
+    slot_id = await _create_ai_meal_slot(client, meal["date"], meal["meal_type"], school_id)
     meal_resp = await client.post("/meals", json={
-        "diet_id": diet_id,
+        "diet_id": slot_id,
         "menu_name": meal["menu_name"],
         "kcal": meal["estimated_kcal"],
         "protein": meal["estimated_protein_g"],
@@ -331,29 +338,23 @@ async def _save_meal(client, meal: dict, school_id: int) -> str:
         "sodium": meal["estimated_sodium_mg"],
     })
     meal_resp.raise_for_status()
-    return str(diet_id)
+    return slot_id
 
 
 async def save_plan(state: AgentState) -> dict:
-    """생성된 식단을 /diets + /meals API로 저장 (병렬). 실패 시 성공 건 롤백."""
+    """생성된 식단을 /diets/ai-callback + /meals API로 저장 (병렬)."""
     async with backend_client(state["auth_token"]) as client:
         results = await asyncio.gather(
             *[_save_meal(client, meal, state["school_id"]) for meal in state["meal_plan"]],
             return_exceptions=True,
         )
-        saved_ids = [r for r in results if not isinstance(r, Exception)]
         errors = [
             f"{meal.get('date')} {meal.get('meal_type')}: {r}"
             for meal, r in zip(state["meal_plan"], results)
             if isinstance(r, Exception)
         ]
         if errors:
-            for diet_id in saved_ids:
-                try:
-                    await client.delete(f"/diets/{diet_id}")
-                except Exception:
-                    pass
-            return {"error": f"저장 실패 {len(errors)}건, 롤백 완료: {'; '.join(errors[:3])}"}
+            return {"error": f"저장 실패 {len(errors)}건: {'; '.join(errors[:3])}"}
     return {"error": None}
 
 
@@ -539,7 +540,7 @@ async def check_single_budget(state: SingleMealState) -> dict:
 
 
 async def save_single_plan(state: SingleMealState) -> dict:
-    """단건 식단 저장 — /diets 1회 + menus[] 각 요리마다 /meals POST."""
+    """단건 식단 저장 — /diets/ai-callback 1회 + menus[] 각 요리마다 /meals POST."""
     result = state.get("result") or {}
     menus = result.get("menus", [])
     if not menus:
@@ -553,19 +554,16 @@ async def save_single_plan(state: SingleMealState) -> dict:
 
     try:
         async with backend_client(state["auth_token"]) as client:
-            diet_resp = await client.post("/diets", json={
-                "date": state["meal_date"],
-                "meal_type": state["meal_type"],
-                "school_id": state["school_id"],
-            })
-            diet_resp.raise_for_status()
-            diet_id = diet_resp.json().get("id")
-            if diet_id is None:
-                raise ValueError("backend /diets response missing 'id' field")
+            slot_id = await _create_ai_meal_slot(
+                client,
+                state["meal_date"],
+                state["meal_type"],
+                state["school_id"],
+            )
 
             async def _post_meal(menu):
                 resp = await client.post("/meals", json={
-                    "diet_id": diet_id,
+                    "diet_id": slot_id,
                     "menu_name": menu["name"],
                     "kcal": kcal_each,
                     "protein": protein_each,
@@ -580,11 +578,7 @@ async def save_single_plan(state: SingleMealState) -> dict:
             )
             if any(isinstance(r, Exception) for r in meal_resps):
                 errs = [r for r in meal_resps if isinstance(r, Exception)]
-                try:
-                    await client.delete(f"/diets/{diet_id}")
-                except Exception:
-                    pass
-                return {"error": f"메뉴 저장 실패 ({errs[0]}), 롤백 완료"}
+                return {"error": f"메뉴 저장 실패 ({errs[0]})"}
     except Exception as e:
         return {"error": f"식단 저장 실패: {e}"}
 
