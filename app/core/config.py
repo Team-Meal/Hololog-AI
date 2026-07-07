@@ -24,6 +24,7 @@ class Settings(BaseModel):
     embedding_provider: str = os.getenv("EMBEDDING_PROVIDER", "huggingface")
     embedding_model: str = os.getenv("EMBEDDING_MODEL", "BAAI/bge-m3")
     backend_url: str = os.getenv("BACKEND_URL", "http://localhost:8080")
+    internal_api_key: str = os.getenv("INTERNAL_API_KEY", "dev-internal-key")
     chroma_db_path: str = os.getenv("CHROMA_DB_PATH", "./chroma_db")
     policy_pdf_path: str = os.getenv("POLICY_PDF_PATH", "./data/2026학년도학교급식기본계획.pdf")
     guidelines_pdf_path: str = os.getenv("GUIDELINES_PDF_PATH", "./data/학교급식_식단작성_참고자료.pdf")

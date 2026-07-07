@@ -5,7 +5,7 @@ Mock 백엔드 서버 (localhost:8080).
 import itertools
 
 import uvicorn
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel
 
 app = FastAPI(title="Mock Backend")
@@ -78,8 +78,10 @@ def get_budgets(month: str = ""):
     }
 
 
-@app.post("/diets", status_code=201)
-def create_diet(body: DietRequest):
+@app.post("/diets/ai-callback", status_code=201)
+def create_diet(body: DietRequest, x_internal_token: str = Header("")):
+    if x_internal_token != "dev-internal-key":
+        raise HTTPException(status_code=401, detail="invalid internal token")
     id_ = next(_id_counter)
     _diets[id_] = {"id": id_, "date": body.date, "meal_type": body.meal_type}
     return _diets[id_]
